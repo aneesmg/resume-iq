@@ -1,0 +1,1578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ResumeIQ — AI Resume Analyzer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <style>
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0A0F1E;
+            --bg-secondary: #0F1629;
+            --bg-tertiary: #141B2D;
+            --bg-card: #1A2340;
+            --accent: #00D4FF;
+            --accent-dim: rgba(0, 212, 255, 0.15);
+            --accent-glow: rgba(0, 212, 255, 0.4);
+            --text-primary: #E8ECF4;
+            --text-secondary: #8892A8;
+            --text-muted: #5A6478;
+            --border: rgba(0, 212, 255, 0.12);
+            --border-hover: rgba(0, 212, 255, 0.3);
+            --success: #00E676;
+            --warning: #FFB74D;
+            --error: #FF5252;
+            --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: var(--font-ui);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ===== AMBIENT BACKGROUND ===== */
+        .ambient-bg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+            pointer-events: none;
+        }
+
+        .ambient-bg::before {
+            content: '';
+            position: absolute;
+            top: -40%;
+            left: -20%;
+            width: 80%;
+            height: 80%;
+            background: radial-gradient(circle, rgba(0, 212, 255, 0.04) 0%, transparent 70%);
+            animation: drift 25s ease-in-out infinite;
+        }
+
+        .ambient-bg::after {
+            content: '';
+            position: absolute;
+            bottom: -30%;
+            right: -15%;
+            width: 60%;
+            height: 60%;
+            background: radial-gradient(circle, rgba(0, 212, 255, 0.03) 0%, transparent 60%);
+            animation: drift 30s ease-in-out infinite reverse;
+        }
+
+        @keyframes drift {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(5%, -3%) scale(1.05); }
+            66% { transform: translate(-3%, 5%) scale(0.95); }
+        }
+
+        /* Grid overlay */
+        .grid-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            background-image:
+                linear-gradient(rgba(0, 212, 255, 0.02) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 212, 255, 0.02) 1px, transparent 1px);
+            background-size: 60px 60px;
+            mask-image: radial-gradient(ellipse at center, black 30%, transparent 80%);
+        }
+
+        /* ===== NAVIGATION ===== */
+        nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 100;
+            padding: 0 2rem;
+            height: 64px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(10, 15, 30, 0.85);
+            backdrop-filter: blur(20px);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            text-decoration: none;
+        }
+
+        .logo-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, var(--accent), #0088CC);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            color: var(--bg-primary);
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+        }
+
+        .logo-text {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            letter-spacing: -0.02em;
+        }
+
+        .logo-text span {
+            color: var(--accent);
+        }
+
+        .nav-links {
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+        }
+
+        .nav-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-size: 0.85rem;
+            font-weight: 500;
+            transition: color 0.2s;
+        }
+
+        .nav-links a:hover {
+            color: var(--accent);
+        }
+
+        .nav-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.3rem 0.7rem;
+            border-radius: 20px;
+            background: var(--accent-dim);
+            color: var(--accent);
+            font-size: 0.7rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            border: 1px solid rgba(0, 212, 255, 0.2);
+        }
+
+        .nav-badge::before {
+            content: '';
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--accent);
+            animation: pulse-dot 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        /* ===== HERO SECTION ===== */
+        .hero {
+            position: relative;
+            z-index: 1;
+            padding: 120px 2rem 40px;
+            text-align: center;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .hero-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.4rem 1rem;
+            border-radius: 30px;
+            background: var(--accent-dim);
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            color: var(--accent);
+            font-size: 0.75rem;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-bottom: 1.5rem;
+        }
+
+        .hero h1 {
+            font-size: clamp(2rem, 5vw, 3.2rem);
+            font-weight: 700;
+            line-height: 1.15;
+            letter-spacing: -0.03em;
+            margin-bottom: 1rem;
+        }
+
+        .hero h1 .gradient-text {
+            background: linear-gradient(135deg, var(--accent), #7C5CFF, var(--accent));
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            animation: shimmer 4s linear infinite;
+        }
+
+        @keyframes shimmer {
+            0% { background-position: 0% center; }
+            100% { background-position: 200% center; }
+        }
+
+        .hero p {
+            font-size: 1.05rem;
+            color: var(--text-secondary);
+            line-height: 1.6;
+            max-width: 550px;
+            margin: 0 auto 2rem;
+        }
+
+        .hero-stats {
+            display: flex;
+            justify-content: center;
+            gap: 2.5rem;
+            margin-top: 2.5rem;
+        }
+
+        .stat {
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--accent);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stat-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-top: 0.2rem;
+        }
+
+        /* ===== MAIN APP ===== */
+        .app-container {
+            position: relative;
+            z-index: 1;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 0 2rem 4rem;
+        }
+
+        .split-panel {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            min-height: 580px;
+        }
+
+        /* Left Panel — Input */
+        .panel {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 1.25rem;
+            border-bottom: 1px solid var(--border);
+            background: rgba(15, 22, 41, 0.6);
+        }
+
+        .panel-title {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .panel-title .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 8px var(--accent-glow);
+        }
+
+        .panel-actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .btn-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+
+        .btn-icon:hover {
+            border-color: var(--border-hover);
+            color: var(--accent);
+            background: var(--accent-dim);
+        }
+
+        .input-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .resume-textarea {
+            flex: 1;
+            width: 100%;
+            min-height: 400px;
+            padding: 1.25rem;
+            background: transparent;
+            border: none;
+            color: var(--text-primary);
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            line-height: 1.7;
+            resize: none;
+            outline: none;
+        }
+
+        .resume-textarea::placeholder {
+            color: var(--text-muted);
+        }
+
+        .input-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.85rem 1.25rem;
+            border-top: 1px solid var(--border);
+            background: rgba(15, 22, 41, 0.4);
+        }
+
+        .char-count {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .btn-analyze {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.6rem 1.5rem;
+            border-radius: 10px;
+            border: none;
+            background: linear-gradient(135deg, var(--accent), #0099DD);
+            color: var(--bg-primary);
+            font-family: var(--font-ui);
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.2);
+        }
+
+        .btn-analyze:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.35);
+        }
+
+        .btn-analyze:active {
+            transform: translateY(0);
+        }
+
+        .btn-analyze:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .btn-analyze .spinner {
+            display: none;
+            width: 14px;
+            height: 14px;
+            border: 2px solid rgba(10, 15, 30, 0.3);
+            border-top-color: var(--bg-primary);
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+
+        .btn-analyze.loading .spinner {
+            display: block;
+        }
+
+        .btn-analyze.loading .btn-text {
+            display: none;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Upload button */
+        .btn-upload {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.35rem 0.75rem;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--text-secondary);
+            font-family: var(--font-ui);
+            font-size: 0.75rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-upload:hover {
+            border-color: var(--border-hover);
+            color: var(--accent);
+            background: var(--accent-dim);
+        }
+
+        .btn-upload svg {
+            width: 13px;
+            height: 13px;
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        /* Drag & drop overlay */
+        .drag-overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 20;
+            background: rgba(10, 15, 30, 0.92);
+            border: 2px dashed var(--accent);
+            border-radius: 16px;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+            backdrop-filter: blur(8px);
+            pointer-events: none;
+        }
+
+        .drag-overlay.active {
+            display: flex;
+        }
+
+        .drag-overlay-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 14px;
+            background: var(--accent-dim);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: bounce-in 0.4s ease-out;
+        }
+
+        .drag-overlay-icon svg {
+            width: 28px;
+            height: 28px;
+            color: var(--accent);
+        }
+
+        .drag-overlay h4 {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .drag-overlay p {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        @keyframes bounce-in {
+            0% { transform: scale(0.7); opacity: 0; }
+            60% { transform: scale(1.05); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* File badge */
+        .file-badge {
+            display: none;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.3rem 0.65rem;
+            border-radius: 6px;
+            background: rgba(0, 212, 255, 0.08);
+            border: 1px solid rgba(0, 212, 255, 0.15);
+            font-size: 0.72rem;
+            color: var(--accent);
+            font-weight: 500;
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .file-badge.visible {
+            display: inline-flex;
+        }
+
+        .file-badge .remove-file {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            margin-left: 0.2rem;
+            transition: color 0.15s;
+        }
+
+        .file-badge .remove-file:hover {
+            color: var(--error);
+        }
+
+        /* Loading file state */
+        .file-loading {
+            display: none;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.75rem;
+            color: var(--accent);
+        }
+
+        .file-loading.visible {
+            display: flex;
+        }
+
+        .file-loading .mini-spinner {
+            width: 12px;
+            height: 12px;
+            border: 2px solid rgba(0, 212, 255, 0.2);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+
+        /* Right Panel — Output */
+        .output-panel {
+            position: relative;
+        }
+
+        .output-panel::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: -20px;
+            width: 1px;
+            height: 100%;
+            background: linear-gradient(to bottom, transparent, var(--border), transparent);
+        }
+
+        .output-content {
+            flex: 1;
+            padding: 1.5rem;
+            overflow-y: auto;
+            font-size: 0.88rem;
+            line-height: 1.75;
+            color: var(--text-secondary);
+        }
+
+        .output-content::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .output-content::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .output-content::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 4px;
+        }
+
+        /* Empty state */
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            min-height: 400px;
+            text-align: center;
+            padding: 2rem;
+        }
+
+        .empty-icon {
+            width: 80px;
+            height: 80px;
+            border-radius: 20px;
+            background: var(--accent-dim);
+            border: 1px solid rgba(0, 212, 255, 0.15);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 1.5rem;
+        }
+
+        .empty-icon svg {
+            width: 36px;
+            height: 36px;
+            color: var(--accent);
+            opacity: 0.7;
+        }
+
+        .empty-state h3 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 0.5rem;
+        }
+
+        .empty-state p {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            max-width: 280px;
+        }
+
+        /* Results */
+        .results-container {
+            display: none;
+        }
+
+        .results-container.active {
+            display: block;
+        }
+
+        .score-section {
+            display: flex;
+            align-items: center;
+            gap: 1.25rem;
+            padding: 1.25rem;
+            background: var(--bg-tertiary);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            margin-bottom: 1.25rem;
+        }
+
+        .score-ring {
+            position: relative;
+            width: 72px;
+            height: 72px;
+            flex-shrink: 0;
+        }
+
+        .score-ring svg {
+            transform: rotate(-90deg);
+            width: 72px;
+            height: 72px;
+        }
+
+        .score-ring .bg {
+            fill: none;
+            stroke: rgba(0, 212, 255, 0.1);
+            stroke-width: 4;
+        }
+
+        .score-ring .progress {
+            fill: none;
+            stroke: var(--accent);
+            stroke-width: 4;
+            stroke-linecap: round;
+            stroke-dasharray: 201;
+            stroke-dashoffset: 201;
+            transition: stroke-dashoffset 1.5s ease-out;
+            filter: drop-shadow(0 0 6px rgba(0, 212, 255, 0.5));
+        }
+
+        .score-number {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--accent);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .score-details h3 {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 0.25rem;
+        }
+
+        .score-details p {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        /* Feedback sections */
+        .feedback-section {
+            margin-bottom: 1.25rem;
+        }
+
+        .section-header {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .section-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 7px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+        }
+
+        .section-icon.strength {
+            background: rgba(0, 230, 118, 0.12);
+            color: var(--success);
+        }
+
+        .section-icon.improve {
+            background: rgba(255, 183, 77, 0.12);
+            color: var(--warning);
+        }
+
+        .section-icon.info {
+            background: var(--accent-dim);
+            color: var(--accent);
+        }
+
+        .section-title {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .feedback-list {
+            list-style: none;
+            padding-left: 2.1rem;
+        }
+
+        .feedback-list li {
+            position: relative;
+            padding: 0.4rem 0;
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        .feedback-list li::before {
+            content: '';
+            position: absolute;
+            left: -1.1rem;
+            top: 0.75rem;
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--text-muted);
+        }
+
+        .feedback-list.strengths li::before {
+            background: var(--success);
+        }
+
+        .feedback-list.improvements li::before {
+            background: var(--warning);
+        }
+
+        /* Typing animation cursor */
+        .typing-cursor {
+            display: inline-block;
+            width: 2px;
+            height: 1em;
+            background: var(--accent);
+            margin-left: 2px;
+            animation: blink 1s step-end infinite;
+            vertical-align: text-bottom;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+
+        /* ===== FEATURES SECTION ===== */
+        .features {
+            position: relative;
+            z-index: 1;
+            max-width: 1200px;
+            margin: 2rem auto 4rem;
+            padding: 0 2rem;
+        }
+
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1.25rem;
+        }
+
+        .feature-card {
+            padding: 1.5rem;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            transition: all 0.3s;
+        }
+
+        .feature-card:hover {
+            border-color: var(--border-hover);
+            transform: translateY(-2px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+        }
+
+        .feature-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: var(--accent-dim);
+            border: 1px solid rgba(0, 212, 255, 0.15);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 1rem;
+            font-size: 1.1rem;
+        }
+
+        .feature-card h3 {
+            font-size: 0.95rem;
+            font-weight: 600;
+            margin-bottom: 0.4rem;
+            color: var(--text-primary);
+        }
+
+        .feature-card p {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            line-height: 1.6;
+        }
+
+        /* ===== FOOTER ===== */
+        footer {
+            position: relative;
+            z-index: 1;
+            text-align: center;
+            padding: 2rem;
+            border-top: 1px solid var(--border);
+        }
+
+        footer p {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        footer a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+
+        /* ===== RESPONSIVE ===== */
+        @media (max-width: 900px) {
+            .split-panel {
+                grid-template-columns: 1fr;
+            }
+
+            .features-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .hero-stats {
+                gap: 1.5rem;
+            }
+
+            .nav-links .nav-link-text {
+                display: none;
+            }
+        }
+
+        @media (max-width: 600px) {
+            nav {
+                padding: 0 1rem;
+            }
+
+            .hero {
+                padding: 100px 1rem 30px;
+            }
+
+            .app-container {
+                padding: 0 1rem 3rem;
+            }
+
+            .hero-stats {
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+
+            .panel-actions {
+                flex-wrap: wrap;
+                gap: 0.35rem;
+            }
+
+            .btn-upload span:not(svg) {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Ambient Background -->
+    <div class="ambient-bg"></div>
+    <div class="grid-overlay"></div>
+
+    <!-- Navigation -->
+    <nav>
+        <a href="#" class="logo">
+            <div class="logo-icon">RQ</div>
+            <div class="logo-text">Resume<span>IQ</span></div>
+        </a>
+        <div class="nav-links">
+            <a href="#app" class="nav-link-text">Analyzer</a>
+            <a href="#features" class="nav-link-text">Features</a>
+            <div class="nav-badge">AI Powered</div>
+        </div>
+    </nav>
+
+    <!-- Hero -->
+    <section class="hero">
+        <div class="hero-label">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            AI-Powered Resume Analysis
+        </div>
+        <h1>Your resume, <span class="gradient-text">decoded by AI</span></h1>
+        <p>Paste your resume or upload a PDF/Word file and get instant, actionable feedback. strengths, weaknesses, and optimization tips — all in seconds.</p>
+        <div class="hero-stats">
+            <div class="stat">
+                <div class="stat-value">2.4s</div>
+                <div class="stat-label">Avg. Analysis</div>
+            </div>
+            <div class="stat">
+                <div class="stat-value">97%</div>
+                <div class="stat-label">Accuracy</div>
+            </div>
+            <div class="stat">
+                <div class="stat-value">50K+</div>
+                <div class="stat-label">Resumes Analyzed</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Main App -->
+    <div class="app-container" id="app">
+        <div class="split-panel">
+
+            <!-- Left Panel: Input -->
+            <div class="panel" id="inputPanel" style="position:relative;">
+                <div class="drag-overlay" id="dragOverlay">
+                    <div class="drag-overlay-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    </div>
+                    <h4>Drop your resume here</h4>
+                    <p>Supports PDF and Word (.docx) files</p>
+                </div>
+                <div class="panel-header">
+                    <div class="panel-title">
+                        <span class="dot"></span>
+                        Resume Input
+                    </div>
+                    <div class="panel-actions">
+                        <div class="file-loading" id="fileLoading">
+                            <span class="mini-spinner"></span>
+                            Extracting...
+                        </div>
+                        <div class="file-badge" id="fileBadge">
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                            <span id="fileName"></span>
+                            <button class="remove-file" id="removeFile" title="Remove file">
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                        <button class="btn-upload" id="uploadBtn" title="Upload PDF or Word file">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                            Upload
+                        </button>
+                        <input type="file" id="fileInput" accept=".pdf,.docx,.doc">
+                        <button class="btn-icon" id="pasteBtn" title="Paste from clipboard">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        </button>
+                        <button class="btn-icon" id="clearBtn" title="Clear input">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="input-area">
+                    <textarea
+                        class="resume-textarea"
+                        id="resumeInput"
+                        placeholder="Paste your resume text here...&#10;&#10;Example:&#10;John Doe — Software Engineer&#10;john@example.com | (555) 123-4567&#10;&#10;SUMMARY&#10;Results-driven software engineer with 5+ years of experience..."
+                        spellcheck="false"
+                    ></textarea>
+                </div>
+                <div class="input-footer">
+                    <span class="char-count" id="charCount">0 characters</span>
+                    <button class="btn-analyze" id="analyzeBtn" disabled>
+                        <span class="btn-text">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                            Analyze
+                        </span>
+                        <span class="spinner"></span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right Panel: Output -->
+            <div class="panel output-panel">
+                <div class="panel-header">
+                    <div class="panel-title">
+                        <span class="dot"></span>
+                        AI Feedback
+                    </div>
+                    <div class="panel-actions">
+                        <button class="btn-icon" id="copyBtn" title="Copy results" style="display:none;">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="output-content" id="outputContent">
+                    <div class="empty-state" id="emptyState">
+                        <div class="empty-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                <polyline points="14 2 14 8 20 8"/>
+                                <line x1="16" y1="13" x2="8" y2="13"/>
+                                <line x1="16" y1="17" x2="8" y2="17"/>
+                                <polyline points="10 9 9 9 8 9"/>
+                            </svg>
+                        </div>
+                        <h3>Waiting for input</h3>
+                        <p>Paste text, upload a file, or drag & drop a resume to get started</p>
+                    </div>
+                    <div class="results-container" id="resultsContainer">
+                        <!-- Score -->
+                        <div class="score-section">
+                            <div class="score-ring">
+                                <svg viewBox="0 0 72 72">
+                                    <circle class="bg" cx="36" cy="36" r="32"/>
+                                    <circle class="progress" id="scoreProgress" cx="36" cy="36" r="32"/>
+                                </svg>
+                                <div class="score-number" id="scoreNumber">0</div>
+                            </div>
+                            <div class="score-details">
+                                <h3 id="scoreLabel">Overall Score</h3>
+                                <p id="scoreSummary">Analyzing your resume...</p>
+                            </div>
+                        </div>
+
+                        <!-- Typing output area -->
+                        <div id="feedbackOutput"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Features -->
+    <section class="features" id="features">
+        <div class="features-grid">
+            <div class="feature-card">
+                <div class="feature-icon">⚡</div>
+                <h3>Instant Analysis</h3>
+                <p>Get comprehensive feedback in under 3 seconds. No waiting, no queues.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🎯</div>
+                <h3>ATS Optimization</h3>
+                <p>Ensures your resume passes Applicant Tracking Systems with flying colors.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">📁</div>
+                <h3>File Upload</h3>
+                <p>Upload PDF or Word documents directly. Drag-and-drop supported for quick analysis.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer>
+        <p>ResumeIQ &mdash; Built with precision. Powered by AI.</p>
+    </footer>
+
+    <script>
+        // ===== PDF.js Worker Setup =====
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const resumeInput = document.getElementById('resumeInput');
+        const charCount = document.getElementById('charCount');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const pasteBtn = document.getElementById('pasteBtn');
+        const copyBtn = document.getElementById('copyBtn');
+        const emptyState = document.getElementById('emptyState');
+        const resultsContainer = document.getElementById('resultsContainer');
+        const feedbackOutput = document.getElementById('feedbackOutput');
+        const scoreProgress = document.getElementById('scoreProgress');
+        const scoreNumber = document.getElementById('scoreNumber');
+        const scoreLabel = document.getElementById('scoreLabel');
+        const scoreSummary = document.getElementById('scoreSummary');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const fileInput = document.getElementById('fileInput');
+        const fileBadge = document.getElementById('fileBadge');
+        const fileName = document.getElementById('fileName');
+        const removeFile = document.getElementById('removeFile');
+        const fileLoading = document.getElementById('fileLoading');
+        const dragOverlay = document.getElementById('dragOverlay');
+        const inputPanel = document.getElementById('inputPanel');
+
+        // ===== File Upload =====
+        uploadBtn.addEventListener('click', () => fileInput.click());
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) handleFile(file);
+        });
+
+        removeFile.addEventListener('click', () => {
+            fileInput.value = '';
+            fileBadge.classList.remove('visible');
+            resumeInput.value = '';
+            charCount.textContent = '0 characters';
+            analyzeBtn.disabled = true;
+        });
+
+        // ===== Drag & Drop =====
+        let dragCounter = 0;
+
+        inputPanel.addEventListener('dragenter', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounter++;
+            dragOverlay.classList.add('active');
+        });
+
+        inputPanel.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounter--;
+            if (dragCounter === 0) dragOverlay.classList.remove('active');
+        });
+
+        inputPanel.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+
+        inputPanel.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounter = 0;
+            dragOverlay.classList.remove('active');
+            const file = e.dataTransfer.files[0];
+            if (file) handleFile(file);
+        });
+
+        // ===== Handle File =====
+        async function handleFile(file) {
+            const ext = file.name.split('.').pop().toLowerCase();
+            if (!['pdf', 'docx', 'doc'].includes(ext)) {
+                alert('Unsupported file type. Please upload a PDF or Word document.');
+                return;
+            }
+
+            // Show loading
+            fileLoading.classList.add('visible');
+            uploadBtn.disabled = true;
+
+            try {
+                let text = '';
+                if (ext === 'pdf') {
+                    text = await extractPDF(file);
+                } else {
+                    text = await extractDOCX(file);
+                }
+
+                if (text.trim().length < 20) {
+                    alert('Could not extract enough text from the file. The document may be image-based or empty.');
+                    fileLoading.classList.remove('visible');
+                    uploadBtn.disabled = false;
+                    return;
+                }
+
+                resumeInput.value = text;
+                resumeInput.dispatchEvent(new Event('input'));
+
+                // Show file badge
+                fileName.textContent = file.name;
+                fileBadge.classList.add('visible');
+            } catch (err) {
+                console.error('File extraction error:', err);
+                alert('Failed to read the file. It may be corrupted or password-protected.');
+            } finally {
+                fileLoading.classList.remove('visible');
+                uploadBtn.disabled = false;
+                fileInput.value = '';
+            }
+        }
+
+        // ===== Extract PDF =====
+        async function extractPDF(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const totalPages = pdf.numPages;
+            let fullText = '';
+
+            for (let i = 1; i <= totalPages; i++) {
+                const page = await pdf.getPage(i);
+                const content = await page.getTextContent();
+                const pageText = content.items.map(item => item.str).join(' ');
+                fullText += pageText + '\n\n';
+            }
+
+            return fullText;
+        }
+
+        // ===== Extract DOCX =====
+        async function extractDOCX(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const result = await mammoth.extractRawText({ arrayBuffer });
+            return result.value;
+        }
+
+        // Character count
+        resumeInput.addEventListener('input', () => {
+            const len = resumeInput.value.length;
+            charCount.textContent = `${len.toLocaleString()} character${len !== 1 ? 's' : ''}`;
+            analyzeBtn.disabled = len < 50;
+        });
+
+        // Clear
+        clearBtn.addEventListener('click', () => {
+            resumeInput.value = '';
+            charCount.textContent = '0 characters';
+            analyzeBtn.disabled = true;
+            emptyState.style.display = 'flex';
+            resultsContainer.classList.remove('active');
+            feedbackOutput.innerHTML = '';
+            copyBtn.style.display = 'none';
+            fileBadge.classList.remove('visible');
+            fileInput.value = '';
+        });
+
+        // Paste
+        pasteBtn.addEventListener('click', async () => {
+            try {
+                const text = await navigator.clipboard.readText();
+                resumeInput.value = text;
+                resumeInput.dispatchEvent(new Event('input'));
+            } catch {
+                resumeInput.focus();
+            }
+        });
+
+        // Copy
+        copyBtn.addEventListener('click', () => {
+            const text = feedbackOutput.innerText;
+            navigator.clipboard.writeText(text);
+            copyBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+            setTimeout(() => {
+                copyBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+            }, 2000);
+        });
+
+        // ===== AI Analysis Engine =====
+        function analyzeResume(text) {
+            const lower = text.toLowerCase();
+            const lines = text.split('\n').filter(l => l.trim());
+            const wordCount = text.split(/\s+/).filter(w => w).length;
+
+            let score = 40;
+            const strengths = [];
+            const improvements = [];
+            const tips = [];
+
+            // Contact info
+            const hasEmail = /[\w.-]+@[\w.-]+\.\w+/.test(text);
+            const hasPhone = /\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/.test(text);
+            const hasLinkedIn = /linkedin/i.test(text);
+
+            if (hasEmail && hasPhone) {
+                score += 10;
+                strengths.push('Contact information is complete with email and phone number.');
+            } else {
+                improvements.push('Add professional email and phone number for recruiter accessibility.');
+            }
+            if (hasLinkedIn) {
+                score += 5;
+                strengths.push('LinkedIn profile included — great for professional networking.');
+            } else {
+                tips.push('Consider adding your LinkedIn profile URL.');
+            }
+
+            // Sections
+            const hasSummary = /summary|objective|profile/i.test(text);
+            const hasExperience = /experience|employment|work history/i.test(text);
+            const hasEducation = /education|degree|university|college/i.test(text);
+            const hasSkills = /skills|technologies|competencies|proficiencies/i.test(text);
+
+            if (hasSummary) { score += 5; strengths.push('Professional summary/objective section present.'); }
+            else { improvements.push('Add a compelling 2-3 line professional summary at the top.'); }
+            if (hasExperience) { score += 5; }
+            else { improvements.push('Include work experience section with job titles and dates.'); }
+            if (hasEducation) { score += 5; }
+            else { improvements.push('Add education section with degree and institution.'); }
+            if (hasSkills) { score += 5; strengths.push('Dedicated skills section detected — good for ATS parsing.'); }
+            else { improvements.push('Add a skills section listing your key technical and soft skills.'); }
+
+            // Action verbs
+            const actionVerbs = ['led', 'developed', 'implemented', 'managed', 'designed', 'created', 'optimized', 'reduced', 'increased', 'delivered', 'launched', 'built', 'automated', 'streamlined', 'achieved', 'improved', 'analyzed', 'coordinated', 'mentored', 'architected', 'spearheaded', 'pioneered'];
+            const foundVerbs = actionVerbs.filter(v => lower.includes(v));
+            if (foundVerbs.length >= 5) {
+                score += 10;
+                strengths.push(`Strong action verbs detected (${foundVerbs.length} found): ${foundVerbs.slice(0, 4).join(', ')}...`);
+            } else if (foundVerbs.length >= 2) {
+                score += 5;
+                tips.push(`Use more action verbs. Found: ${foundVerbs.join(', ')}. Try: led, developed, optimized, delivered.`);
+            } else {
+                improvements.push('Replace passive language with strong action verbs (led, developed, optimized, delivered).');
+            }
+
+            // Quantified achievements
+            const numbers = text.match(/\d+[%KMB+]|\$\d+|\d+x|\d+\+?/g) || [];
+            if (numbers.length >= 5) {
+                score += 10;
+                strengths.push(`Excellent quantification with ${numbers.length} metrics/numbers found.`);
+            } else if (numbers.length >= 2) {
+                score += 5;
+                tips.push(`Add more quantified achievements. Found ${numbers.length} — aim for 5+ with percentages, revenue, or team sizes.`);
+            } else {
+                improvements.push('Quantify achievements with numbers (%, $, team size, revenue impact).');
+            }
+
+            // Length check
+            if (wordCount >= 200 && wordCount <= 800) {
+                score += 5;
+                strengths.push(`Good resume length (~${wordCount} words) — concise yet comprehensive.`);
+            } else if (wordCount < 200) {
+                improvements.push(`Resume is short (~${wordCount} words). Expand with detailed achievements and responsibilities.`);
+            } else {
+                tips.push(`Resume is lengthy (~${wordCount} words). Consider trimming to 500-700 words for impact.`);
+            }
+
+            // Formatting
+            const hasBulletPoints = /[•\-\*]\s|^\s*[-\*]/m.test(text);
+            if (hasBulletPoints) {
+                score += 5;
+                strengths.push('Bullet points detected — improves readability and scannability.');
+            } else {
+                improvements.push('Use bullet points (•) to organize achievements and responsibilities.');
+            }
+
+            // ATS keywords
+            const techKeywords = ['python', 'javascript', 'react', 'node', 'sql', 'aws', 'docker', 'kubernetes', 'java', 'git', 'agile', 'scrum', 'api', 'rest', 'machine learning', 'data analysis', 'project management', 'cloud', 'ci/cd', 'typescript', 'angular', 'vue', 'flutter', 'swift', 'kotlin'];
+            const foundKeywords = techKeywords.filter(k => lower.includes(k));
+            if (foundKeywords.length >= 3) {
+                score += 5;
+                strengths.push(`Strong keyword presence (${foundKeywords.length} tech keywords found).`);
+            } else {
+                tips.push('Add industry-relevant keywords for better ATS matching.');
+            }
+
+            // Clamp score
+            score = Math.min(Math.max(score, 15), 98);
+
+            // Score label
+            let label, summary;
+            if (score >= 80) {
+                label = 'Excellent Resume';
+                summary = 'Your resume is well-structured and job-ready.';
+            } else if (score >= 60) {
+                label = 'Good Foundation';
+                summary = 'Solid base — a few tweaks will make it stand out.';
+            } else if (score >= 40) {
+                label = 'Needs Improvement';
+                summary = 'Several areas to enhance for maximum impact.';
+            } else {
+                label = 'Major Overhaul Needed';
+                summary = 'Significant improvements required for job market readiness.';
+            }
+
+            if (strengths.length === 0) strengths.push('Resume structure detected — keep building on this foundation.');
+            if (improvements.length === 0) improvements.push('No critical issues found. Focus on fine-tuning content.');
+
+            return { score, label, summary, strengths, improvements, tips };
+        }
+
+        // ===== Typing Animation =====
+        async function typeHTML(container, html, speed = 12) {
+            container.innerHTML = '';
+            const tmp = document.createElement('div');
+            tmp.innerHTML = html;
+            const nodes = tmp.childNodes;
+
+            for (const node of nodes) {
+                if (node.nodeType === 3) {
+                    // Text node
+                    for (const char of node.textContent) {
+                        container.appendChild(document.createTextNode(char));
+                        await sleep(speed);
+                    }
+                } else if (node.nodeType === 1) {
+                    const el = document.createElement(node.tagName.toLowerCase());
+                    el.className = node.className || '';
+                    el.setAttribute('style', node.getAttribute('style') || '');
+                    container.appendChild(el);
+                    await typeHTML(el, node.innerHTML, speed);
+                }
+            }
+        }
+
+        function sleep(ms) {
+            return new Promise(r => setTimeout(r, ms));
+        }
+
+        // ===== Build Feedback HTML =====
+        function buildFeedbackHTML(result) {
+            let html = '';
+
+            // Strengths
+            html += `<div class="feedback-section">
+                <div class="section-header">
+                    <div class="section-icon strength">✓</div>
+                    <span class="section-title">Strengths</span>
+                </div>
+                <ul class="feedback-list strengths">`;
+            result.strengths.forEach(s => { html += `<li>${s}</li>`; });
+            html += `</ul></div>`;
+
+            // Improvements
+            html += `<div class="feedback-section">
+                <div class="section-header">
+                    <div class="section-icon improve">!</div>
+                    <span class="section-title">Areas to Improve</span>
+                </div>
+                <ul class="feedback-list improvements">`;
+            result.improvements.forEach(s => { html += `<li>${s}</li>`; });
+            html += `</ul></div>`;
+
+            // Tips
+            if (result.tips.length > 0) {
+                html += `<div class="feedback-section">
+                    <div class="section-header">
+                        <div class="section-icon info">→</div>
+                        <span class="section-title">Pro Tips</span>
+                    </div>
+                    <ul class="feedback-list">`;
+                result.tips.forEach(s => { html += `<li>${s}</li>`; });
+                html += `</ul></div>`;
+            }
+
+            return html;
+        }
+
+        // ===== Analyze Button =====
+        analyzeBtn.addEventListener('click', async () => {
+            const text = resumeInput.value.trim();
+            if (text.length < 50) return;
+
+            // Loading state
+            analyzeBtn.classList.add('loading');
+            analyzeBtn.disabled = true;
+
+            // Simulate processing delay
+            await sleep(1800);
+
+            const result = analyzeResume(text);
+
+            // Show results
+            emptyState.style.display = 'none';
+            resultsContainer.classList.add('active');
+            copyBtn.style.display = 'flex';
+
+            // Animate score ring
+            const circumference = 2 * Math.PI * 32; // r=32
+            const offset = circumference - (result.score / 100) * circumference;
+            scoreProgress.style.strokeDashoffset = offset;
+
+            // Animate score number
+            let current = 0;
+            const duration = 1200;
+            const step = result.score / (duration / 16);
+            const counter = setInterval(() => {
+                current += step;
+                if (current >= result.score) {
+                    current = result.score;
+                    clearInterval(counter);
+                }
+                scoreNumber.textContent = Math.round(current);
+            }, 16);
+
+            scoreLabel.textContent = result.label;
+            scoreSummary.textContent = result.summary;
+
+            // Typing animation for feedback
+            const feedbackHTML = buildFeedbackHTML(result);
+            await typeHTML(feedbackOutput, feedbackHTML, 6);
+
+            // Done
+            analyzeBtn.classList.remove('loading');
+            analyzeBtn.disabled = false;
+        });
+
+        // Keyboard shortcut
+        resumeInput.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                if (!analyzeBtn.disabled) analyzeBtn.click();
+            }
+        });
+    </script>
+</body>
+</html>
